@@ -108,7 +108,7 @@ void PTTask::Run(void * pvParams)
 
         //To read all 4 PTS
         PT_PRESSURE_DATA data = {};
-        for (uint8_t i=0;i<=4;i++){
+        for (uint8_t i=1;i<=4;i++){
         	int32_t value = 0;
         	if(SamplePressureTransducer(i,value)){
         		value = pressure_mPSI[i-1];
