@@ -23,6 +23,7 @@
 #include "main.h"
 #include "PTLogs.hpp"
 #include "CANTask.hpp"
+#include "DataBroker.hpp"
 
 /************************************
  * PRIVATE MACROS AND DEFINES
@@ -35,9 +36,10 @@ extern ADC_HandleTypeDef hadc1; // PT3 rank 1, PT4 rank 2
 extern ADC_HandleTypeDef hadc2; //PT2 rank 1
 extern ADC_HandleTypeDef hadc3; //PT1 rank 1
 static constexpr uint32_t PT_ADC_POLL_TIMEOUT_MS = 50;
+
 // TODO NEW JUST EXPERIMENT SHOULD BE 3.3V
 static constexpr double ADC_VREF = 3.293;
-static constexpr double ADC_MAX_16BIT = 65535.0;
+static constexpr double ADC_MAX_12BIT = 4095.0; //4095.0
 // Same scale factor from the old F405 code
 static constexpr double PRESSURE_SCALE = 1.5220883534136546;
 
@@ -104,6 +106,7 @@ void PTTask::Run(void * pvParams)
                 HandleCommand(cm);
          }
 
+        //To read all 4 PTS
         PT_PRESSURE_DATA data = {};
         for (uint8_t i=0;i<=4;i++){
         	int32_t value = 0;
@@ -119,11 +122,30 @@ void PTTask::Run(void * pvParams)
 				(long)pressure_mPSI[2],
 				(long)pressure_mPSI[3]);
 
-        Command PTcm(DATA_COMMAND, (uint16_t)CAN_TASK_COMMAND_SEND_PT_DATA);
-	    PTcm.CopyDataToCommand((uint8_t*)&data, sizeof(data));
-	    CANBusTask::Inst().GetEventQueue()->Send(PTcm, false);
+        //Read just PT1
+//        PT_PRESSURE_DATA data = {};
+//        int32_t value = 0;
+//        if(SamplePressureTransducer(1,value)){
+//        	value = pressure_mPSI[0];
+//			data.pt_mPSI[0] = value;
+//
+//			SOAR_PRINT("PT1 reading test = %ld\n",(long)pressure_mPSI[0]);
+//
+//			uint32_t adcRaw = 0;
+//			const PTChannel& channel = PT_CHANNELS[0];
+//			ReadADC(channel.hadc, channel.rank, adcRaw);
+//			SOAR_PRINT("PT%d raw = %lu\n", 1, (unsigned long)adcRaw);
+
+
+			PressureTransducerData PTData = {};
+			for(int i = 0; i < 4; i++){
+				PTData.pt_mPSI[i] = pressure_mPSI[i];
+			}
+
+			DataBroker::Publish<PressureTransducerData>(&PTData);
+
+        }
     }
-}
 
 /**
  * @brief Handles a command
@@ -176,8 +198,6 @@ bool PTTask::ReadADC(ADC_HandleTypeDef* hadc, uint8_t rank, uint32_t& adcRaw)
  */
 bool PTTask::CalibrateADC(ADC_HandleTypeDef* hadc){
 
-	/* Calibrate ADC once before conversions */
-
 	HAL_ADC_Stop(hadc);
 
 	if (HAL_ADCEx_Calibration_Start(hadc, ADC_SINGLE_ENDED) != HAL_OK)
@@ -195,14 +215,19 @@ bool PTTask::CalibrateADC(ADC_HandleTypeDef* hadc){
  */
 int32_t PTTask::ConvertADCToPressure_mPSI(uint32_t adcRaw)
 {
-	// 2.849V
-	double adcVoltage = (ADC_VREF / ADC_MAX_16BIT) * static_cast<double>((adcRaw));
+	/* PT used: P51-1000-S-A-I36-4.5V-000000 */
 
-	double transducerVoltage = adcVoltage * PRESSURE_SCALE;
+	//undo the resistor voltage reduction
+	double adcVoltage = (ADC_VREF / ADC_MAX_12BIT) * static_cast<double>((adcRaw)) * 3/2;
 
-	double pressure_mPSI = (250.0 * transducerVoltage - 125.0) * 1000.0;
+	//do nothing?
+	double transducerVoltage = adcVoltage * 1;
 
-	return static_cast<int32_t>(pressure_mPSI);
+	//0.5V reading, so make it 0. 4.5V = 1000PSI so divide by 4.
+	double pressure_mPSI = (transducerVoltage - 0.5) / 4 * 1000.0;
+
+	//mPSI = PSI * 1000
+	return static_cast<int32_t>(pressure_mPSI * 1000.0);
 }
 
 /**
@@ -217,7 +242,7 @@ bool PTTask::SamplePressureTransducer(uint8_t ptNum, int32_t& pressureOut_mPSI)
 	const PTChannel& channel = PT_CHANNELS[ptNum - 1];
 
 	uint32_t adcRaw = 0;
-		if (!ReadADC(channel.hadc, channel.rank, adcRaw))
+		if (ReadADC(channel.hadc, channel.rank, adcRaw))
 		{
 			pressureOut_mPSI = ConvertADCToPressure_mPSI(adcRaw);
 			pressure_mPSI[ptNum - 1] = pressureOut_mPSI;

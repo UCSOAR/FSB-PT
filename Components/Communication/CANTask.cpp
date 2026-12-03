@@ -27,7 +27,7 @@
 #include "CANBusTargets.hpp"
 #include "PTLogs.hpp"
 #include "CanAutoNodeDaughter.hpp"
-
+#include "DataBroker.hpp"
 
 
 
@@ -99,6 +99,10 @@ void CANBusTask::InitTask()
 void CANBusTask::Run(void * pvParams)
 {
 	dau->TryRequestingJoiningNetwork();
+
+    //Subscribe to the Pressure Transducer data publisher
+    DataBroker::Subscribe<PressureTransducerData>(this);
+
     while (1) {
     	//This way the state machine doesn't get stuck and keeps
     	if(dau->GetCurrentState() == dau->UNINITIALIZED) {
@@ -139,12 +143,18 @@ void CANBusTask::HandleCommand(Command& cm)
 {
     switch (cm.GetCommand()) {
 
-    case DATA_COMMAND: {
-        if (cm.GetTaskCommand() == CAN_TASK_COMMAND_SEND_PT_DATA) {
-            if (dau->GetCurrentState() == CanAutoNodeDaughter::READY) {
-                dau->SendMessageToMotherboardByLogID(_PT_PRESSURE_DATA_LOGINDEX, cm.GetDataPointer());
-            }
-        }
+    case DATA_BROKER_COMMAND: {
+    	if (DataBroker::getMessageType(cm) == DataBrokerMessageTypes::PT_DATA){
+
+    		PressureTransducerData data = DataBroker::ExtractData<PressureTransducerData>(cm);
+
+			if (dau->GetCurrentState() == CanAutoNodeDaughter::READY) {
+				dau->SendMessageToMotherboardByLogID(_PT_PRESSURE_DATA_LOGINDEX, (uint8_t*)&data);
+			}
+
+    	}
+
+
         break;
     }
 
