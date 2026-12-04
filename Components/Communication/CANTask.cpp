@@ -1,8 +1,8 @@
 /*
  * CANBusTask.cpp
  *
- *  Created on: Oct. 10, 2026
- *      Author: adam
+ *  Created on: Nov 8, 2026
+ *      Author: Aleks G
  */
 /**
  ********************************************************************************
@@ -25,7 +25,9 @@
 #include "CANTask.hpp"
 #include "SystemDefines.hpp"
 #include "CANBusTargets.hpp"
-#include "SOLLogs.hpp"
+#include "PTLogs.hpp"
+#include "CanAutoNodeDaughter.hpp"
+#include "DataBroker.hpp"
 
 
 
@@ -33,6 +35,7 @@
  * PRIVATE MACROS AND DEFINES
  ************************************/
 extern FDCAN_HandleTypeDef hfdcan1;
+
 /************************************
  * VARIABLES
  ************************************/
@@ -64,7 +67,7 @@ void CANBusTask::InitTask()
     BaseType_t rtValue =
         xTaskCreate((TaskFunction_t)CANBusTask::RunTask,
             (const char*)"CANBusTask",
-            (uint16_t){TASK_CAN_QUEUE_DEPTH_OBJS},
+            (uint16_t){TASK_CAN_STACK_DEPTH_WORDS},
             (void*)this,
             (UBaseType_t){TASK_CAN_PRIORITY},
             (TaskHandle_t*)&rtTaskHandle);
@@ -77,11 +80,11 @@ void CANBusTask::InitTask()
 	 	 	 	 	 	 	 	 // you can still use it as a way to identify boards.
 
     //init canbus these will have to be configured in the ioc.
-	 // The SOL_INIT and SOL_COUNT macros are defined in the LogTypes folder in CommunicationSystemsSubmodule.
-	 // In this example, they are for the FSB SOL board, but new ones for your board should be created there.
+	 // The PT_INIT and PT_COUNT macros are defined in the LogTypes folder in CommunicationSystemsSubmodule.
+	 // In this example, they are for the FSB PT board, but new ones for your board should be created there.
     dau = new CanAutoNodeDaughter{&hfdcan1,
-    	SOL_Init,
-		SOL_COUNT,
+    	PT_Init,
+		PT_COUNT,
 		BOARD_TYPE,
 		SLOT_NUMBER,
 		CAN_GSE_TARGET_PT1
@@ -96,13 +99,20 @@ void CANBusTask::InitTask()
 void CANBusTask::Run(void * pvParams)
 {
 	dau->TryRequestingJoiningNetwork();
+
+    //Subscribe to the Pressure Transducer data publisher
+    DataBroker::Subscribe<PressureTransducerData>(this);
+
     while (1) {
-    	if(dau->GetCurrentState() == dau->READY) {
-    		RecieveData();
-    	} else {
-    		HAL_Delay(1000);
-    		dau->TryRequestingJoiningNetwork();
+    	//This way the state machine doesn't get stuck and keeps
+    	if(dau->GetCurrentState() == dau->UNINITIALIZED) {
+    		SOAR_PRINT("CAN: Board Uninitialized, attempting to join\n");
+    		if(dau->TryRequestingJoiningNetwork()){
+    			SOAR_PRINT("CAN: Join ACK\n");
+    		}
     	}
+
+    	RecieveData();
 
         /* Process commands in blocking mode */
         Command cm;
@@ -110,8 +120,14 @@ void CANBusTask::Run(void * pvParams)
         if(res) {
             HandleCommand(cm);
         }
-        HAL_Delay(10);
 
+        if (dau->GetCurrentState() == dau->ERROR) {
+			SOAR_PRINT("CAN: error, retrying\n");
+			osDelay(1500);
+			dau->ExitErrorState();
+		}
+
+        osDelay(10);
         // How you might send a message, replacing the LOGID with a LOGID define from the LogTypes folder.
         //dau->SendMessageToMotherboardByLogID(LOGID, (uint8_t*)DATA_PTR);
 
@@ -126,6 +142,21 @@ void CANBusTask::Run(void * pvParams)
 void CANBusTask::HandleCommand(Command& cm)
 {
     switch (cm.GetCommand()) {
+
+    case DATA_BROKER_COMMAND: {
+    	if (DataBroker::getMessageType(cm) == DataBrokerMessageTypes::PT_DATA){
+
+    		PressureTransducerData data = DataBroker::ExtractData<PressureTransducerData>(cm);
+
+			if (dau->GetCurrentState() == CanAutoNodeDaughter::READY) {
+				dau->SendMessageToMotherboardByLogID(_PT_PRESSURE_DATA_LOGINDEX, (uint8_t*)&data);
+			}
+
+    	}
+
+
+        break;
+    }
 
     default:
         SOAR_PRINT("CANBusTask - Received Unsupported Command {%d}\n", cm.GetCommand());
