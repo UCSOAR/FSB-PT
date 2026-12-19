@@ -90,6 +90,9 @@ void CANBusTask::InitTask()
 		CAN_GSE_TARGET_PT1
     };
     //HAL_GPIO_WritePin(CAN_Standby_GPIO_Port, CAN_Standby_Pin, GPIO_PIN_RESET);
+
+    //Subscribe to the Pressure Transducer data publisher
+    DataBroker::Subscribe<PressureTransducerData>(this);
 }
 
 /**
@@ -99,9 +102,6 @@ void CANBusTask::InitTask()
 void CANBusTask::Run(void * pvParams)
 {
 	dau->TryRequestingJoiningNetwork();
-
-    //Subscribe to the Pressure Transducer data publisher
-    DataBroker::Subscribe<PressureTransducerData>(this);
 
     while (1) {
     	//This way the state machine doesn't get stuck and keeps

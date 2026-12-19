@@ -37,11 +37,13 @@ extern ADC_HandleTypeDef hadc2; //PT2 rank 1
 extern ADC_HandleTypeDef hadc3; //PT1 rank 1
 static constexpr uint32_t PT_ADC_POLL_TIMEOUT_MS = 50;
 
-// TODO NEW JUST EXPERIMENT SHOULD BE 3.3V
 static constexpr double ADC_VREF = 3.293;
 static constexpr double ADC_MAX_12BIT = 4095.0; //4095.0
 // Same scale factor from the old F405 code
 static constexpr double PRESSURE_SCALE = 1.5220883534136546;
+
+//how many PTs to actually sample
+const uint8_t numPTs = 4;
 
 struct PTChannel {
     ADC_HandleTypeDef* hadc;
@@ -116,29 +118,31 @@ void PTTask::Run(void * pvParams)
         	}
         }
 
+#ifdef
         SOAR_PRINT("PT readings = %ld, %ld, %ld, %ld\n",
         		(long)pressure_mPSI[0],
 				(long)pressure_mPSI[1],
 				(long)pressure_mPSI[2],
 				(long)pressure_mPSI[3]);
 
-        //Read just PT1
-//        PT_PRESSURE_DATA data = {};
-//        int32_t value = 0;
-//        if(SamplePressureTransducer(1,value)){
-//        	value = pressure_mPSI[0];
-//			data.pt_mPSI[0] = value;
-//
-//			SOAR_PRINT("PT1 reading test = %ld\n",(long)pressure_mPSI[0]);
-//
-//			uint32_t adcRaw = 0;
-//			const PTChannel& channel = PT_CHANNELS[0];
-//			ReadADC(channel.hadc, channel.rank, adcRaw);
-//			SOAR_PRINT("PT%d raw = %lu\n", 1, (unsigned long)adcRaw);
+//        Read just PT1
+        PT_PRESSURE_DATA data = {};
+        int32_t value = 0;
+        if(SamplePressureTransducer(1,value)){
+        	value = pressure_mPSI[0];
+			data.pt_mPSI[0] = value;
+
+			SOAR_PRINT("PT1 reading test = %ld\n",(long)pressure_mPSI[0]);
+
+			uint32_t adcRaw = 0;
+			const PTChannel& channel = PT_CHANNELS[0];
+			ReadADC(channel.hadc, channel.rank, adcRaw);
+			SOAR_PRINT("PT%d raw = %lu\n", 1, (unsigned long)adcRaw);
+#endif
 
 
 			PressureTransducerData PTData = {};
-			for(int i = 0; i < 4; i++){
+			for(int i = 0; i <= numPTs; i++){
 				PTData.pt_mPSI[i] = pressure_mPSI[i];
 			}
 
